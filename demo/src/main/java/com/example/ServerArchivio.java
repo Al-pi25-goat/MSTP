@@ -10,6 +10,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Locale;
 
@@ -67,7 +72,7 @@ public class ServerArchivio {
                         String[] parti = richiesta.split("\\s+");
                         if (parti.length != 3) {
                             inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                    "Sintassi corretta: GET /nomefile HTTP/1.0", true);
+                                    "Sintassi corretta: GET /nomefile HTTP/1.0", true, null);
                             return;
                         }
 
@@ -76,31 +81,31 @@ public class ServerArchivio {
                         String versione = parti[2];
                         if (!risorsa.startsWith("/")) {
                             inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                    "La risorsa deve iniziare con /.", true);
+                                    "La risorsa deve iniziare con /.", true, null);
                             return;
                         }
 
                         if (!versione.startsWith("HTTP/")) {
                             inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                    "Formato della versione non valido.", true);
+                                    "Formato della versione non valido.", true, null);
                             return;
                         }
 
                         if (!versione.equals("HTTP/1.0") && !versione.equals("HTTP/1.1")) {
                             inviaRisposta(out, 505, "Version Not Supported", "text/plain; charset=utf-8",
-                                    "Versione del protocollo non supportata.", true);
+                                    "Versione del protocollo non supportata.", true, null);
                             return;
                         }
 
                         if (!comando.equals("GET") && !comando.equals("HEAD") && !comando.equals("PUT")) {
                             inviaRisposta(out, 501, "Not Implemented", "text/plain; charset=utf-8",
-                                    "Comando non supportato.", true);
+                                    "Comando non supportato.", true, null);
                             return;
                         }
 
                         if (erroreIntestazioni) {
                             inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                    "Intestazione non valida.", true);
+                                    "Intestazione non valida.", true, null);
                             return;
                         }
 
@@ -116,7 +121,7 @@ public class ServerArchivio {
 
                         if (!risorsaValida) {
                             inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                    "Nome del file non valido.", true);
+                                    "Nome del file non valido.", true, null);
                             return;
                         }
 
@@ -127,7 +132,7 @@ public class ServerArchivio {
                             String contentLengthStr = intestazioni.get("content-length");
                             if (contentLengthStr == null) {
                                 inviaRisposta(out, 411, "Length Required", "text/plain; charset=utf-8",
-                                        "Content-Length mancante.", true);
+                                        "Content-Length mancante.", true, null);
                                 return;
                             }
 
@@ -136,19 +141,19 @@ public class ServerArchivio {
                                 lunghezza = Integer.parseInt(contentLengthStr.trim());
                                 if (lunghezza < 0) {
                                     inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                            "Content-Length negativo.", true);
+                                            "Content-Length negativo.", true, null);
                                     return;
                                 }
                             } catch (NumberFormatException e) {
                                 inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                        "Content-Length non numerico.", true);
+                                        "Content-Length non numerico.", true, null);
                                 return;
                             }
 
                             String contentType = intestazioni.get("content-type");
                             if (contentType == null) {
                                 inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                        "Content-Type mancante.", true);
+                                        "Content-Type mancante.", true, null);
                                 return;
                             }
 
@@ -164,7 +169,7 @@ public class ServerArchivio {
 
                             if (estensione == null) {
                                 inviaRisposta(out, 415, "Unsupported Media Type", "text/plain; charset=utf-8",
-                                        "Tipo di file non supportato.", true);
+                                        "Tipo di file non supportato.", true, null);
                                 return;
                             }
 
@@ -172,7 +177,7 @@ public class ServerArchivio {
                             File cartellaPadre = destinazione.getParentFile();
                             if (cartellaPadre == null || !cartellaPadre.isDirectory()) {
                                 inviaRisposta(out, 404, "Not Found", "text/plain; charset=utf-8",
-                                        "Cartella di destinazione inesistente.", true);
+                                        "Cartella di destinazione inesistente.", true, null);
                                 return;
                             }
 
@@ -189,7 +194,7 @@ public class ServerArchivio {
 
                             if (byteLetti < lunghezza) {
                                 inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
-                                        "Contenuto più corto del previsto.", true);
+                                        "Contenuto più corto del previsto.", true, null);
                                 return;
                             }
 
@@ -198,14 +203,16 @@ public class ServerArchivio {
                                 Files.write(destinazione.toPath(), corpo.toString().getBytes(StandardCharsets.UTF_8));
                             } catch (IOException e) {
                                 inviaRisposta(out, 500, "Internal Server Error", "text/plain; charset=utf-8",
-                                        "Errore durante il salvataggio del file.", true);
+                                        "Errore durante il salvataggio del file.", true, null);
                                 return;
                             }
 
                             if (esistevaGia) {
-                                inviaRisposta(out, 200, "OK", "text/plain; charset=utf-8", "File aggiornato.", true);
+                                inviaRisposta(out, 200, "OK", "text/plain; charset=utf-8", "File aggiornato.", true,
+                                        null);
                             } else {
-                                inviaRisposta(out, 201, "Created", "text/plain; charset=utf-8", "File creato.", true);
+                                inviaRisposta(out, 201, "Created", "text/plain; charset=utf-8", "File creato.", true,
+                                        null);
                             }
                             return;
                         }
@@ -242,10 +249,9 @@ public class ServerArchivio {
                                 break;
                             }
                         }
-
                         if (!fileEsistente) {
                             inviaRisposta(out, 404, "Not Found", "text/plain; charset=utf-8",
-                                    "Il file \"" + percorsoRelativo + "\" non esiste.", inviaCorpo);
+                                    "Il file " + percorsoRelativo + " non esiste.", inviaCorpo, null);
                             return;
                         }
                         if (qualsiasiTipo) {
@@ -279,19 +285,34 @@ public class ServerArchivio {
                         }
                         if (file == null) {
                             inviaRisposta(out, 406, "Not Acceptable", "text/plain; charset=utf-8",
-                                    "Nessun formato richiesto disponibile.", inviaCorpo);
+                                    "Nessun formato richiesto disponibile.", inviaCorpo, null);
                             return;
+                        }
+                        DateTimeFormatter formato = DateTimeFormatter.RFC_1123_DATE_TIME;
+                        String lastModified = formato
+                                .format(Instant.ofEpochMilli(file.lastModified()).atZone(ZoneOffset.UTC));
+                        String ifModifiedSince = intestazioni.get("if-modified-since");
+                        if (ifModifiedSince != null) {
+                            try {
+                                Instant dataRichiesta = ZonedDateTime.parse(ifModifiedSince, formato).toInstant();
+                                boolean nonModificato = file.lastModified() / 1000 <= dataRichiesta.getEpochSecond();
+                                if (nonModificato) {
+                                    inviaRisposta(out, 304, "Not Modified", null, "", false, lastModified);
+                                    return;
+                                }
+                            } catch (DateTimeParseException e) {
+                            }
                         }
                         byte[] dati;
                         try {
                             dati = Files.readAllBytes(file.toPath());
                         } catch (IOException e) {
                             inviaRisposta(out, 500, "Internal Server Error", "text/plain; charset=utf-8",
-                                    "Errore durante la lettura del file.", inviaCorpo);
+                                    "Errore durante la lettura del file.", inviaCorpo, null);
                             return;
                         }
                         String contenuto = new String(dati, StandardCharsets.UTF_8);
-                        inviaRisposta(out, 200, "OK", tipo, contenuto, inviaCorpo);
+                        inviaRisposta(out, 200, "OK", tipo, contenuto, inviaCorpo, lastModified);
                         return;
                     }
                     int posizione = riga.indexOf(":");
@@ -314,12 +335,17 @@ public class ServerArchivio {
     }
 
     public static void inviaRisposta(PrintWriter out, int codice, String frase, String tipo, String contenuto,
-            boolean inviaCorpo) {
+            boolean inviaCorpo, String lastModified) {
         byte[] dati = contenuto.getBytes(StandardCharsets.UTF_8);
         String rigaStato = VERSIONE + " " + codice + " " + frase;
         inviaRiga(out, rigaStato);
-        inviaRiga(out, "Content-Type: " + tipo);
-        inviaRiga(out, "Content-Length: " + dati.length);
+        if (codice != 304) {
+            inviaRiga(out, "Content-Type: " + tipo);
+            inviaRiga(out, "Content-Length: " + dati.length);
+        }
+        if (lastModified != null) {
+            inviaRiga(out, "Last-Modified: " + lastModified);
+        }
         inviaRiga(out, "Connection: close");
         inviaRiga(out, "");
         if (inviaCorpo) {
