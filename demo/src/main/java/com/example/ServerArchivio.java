@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 
@@ -23,7 +24,8 @@ public class ServerArchivio {
     private static final String[][] TIPI = new String[][] {
             { "txt", "text/plain; charset=utf-8" },
             { "md", "text/markdown; charset=utf-8" },
-            { "csv", "text/csv; charset=utf-8" }
+            { "csv", "text/csv; charset=utf-8" },
+            { "html", "text/html; charset=utf-8" }
     };
 
     public ServerArchivio() {
@@ -109,13 +111,18 @@ public class ServerArchivio {
                             return;
                         }
 
-                        String[] segmenti = risorsa.split("/", -1);
-                        boolean risorsaValida = segmenti.length >= 2;
+                        boolean isRoot = risorsa.equals("/");
+                        boolean risorsaValida = true;
 
-                        for (int i = 1; i < segmenti.length; i++) {
-                            if (segmenti[i].isEmpty() || segmenti[i].contains(".") || segmenti[i].contains("\\")) {
-                                risorsaValida = false;
-                                break;
+                        if (!isRoot) {
+                            String[] segmenti = risorsa.split("/", -1);
+                            risorsaValida = segmenti.length >= 2;
+
+                            for (int i = 1; i < segmenti.length; i++) {
+                                if (segmenti[i].isEmpty() || segmenti[i].contains(".") || segmenti[i].contains("\\")) {
+                                    risorsaValida = false;
+                                    break;
+                                }
                             }
                         }
 
@@ -129,6 +136,12 @@ public class ServerArchivio {
                         File cartella = new File("demo/documenti");
 
                         if (comando.equals("PUT")) {
+                            if (isRoot) {
+                                inviaRisposta(out, 400, "Bad Request", "text/plain; charset=utf-8",
+                                        "Nome del file non valido.", true, null);
+                                return;
+                            }
+
                             String contentLengthStr = intestazioni.get("content-length");
                             if (contentLengthStr == null) {
                                 inviaRisposta(out, 411, "Length Required", "text/plain; charset=utf-8",
@@ -237,11 +250,63 @@ public class ServerArchivio {
                                 }
                             }
                         }
-
+                        File dirRichiesta = isRoot ? cartella : new File(cartella, percorsoRelativo);
+                        if (dirRichiesta.isDirectory()) {
+                            boolean accettaHtml = qualsiasiTipo;
+                            if (!accettaHtml && accept != null) {
+                                String[] preferenze = accept.split(",");
+                                for (String preferenza : preferenze) {
+                                    String mime = preferenza.split(";", 2)[0].trim();
+                                    if (mime.equalsIgnoreCase("text/html")) {
+                                        accettaHtml = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!accettaHtml) {
+                                inviaRisposta(out, 406, "Not Acceptable", "text/plain; charset=utf-8",
+                                        "Nessun formato richiesto disponibile.", inviaCorpo, null);
+                                return;
+                            }
+                            File indexHtml = new File(dirRichiesta, "index.html");
+                            if (indexHtml.isFile()) {
+                                DateTimeFormatter formato = DateTimeFormatter.RFC_1123_DATE_TIME;
+                                String lastModified = formato
+                                        .format(Instant.ofEpochMilli(indexHtml.lastModified()).atZone(ZoneOffset.UTC));
+                                String ifModifiedSince = intestazioni.get("if-modified-since");
+                                if (ifModifiedSince != null) {
+                                    try {
+                                        Instant dataRichiesta = ZonedDateTime.parse(ifModifiedSince, formato)
+                                                .toInstant();
+                                        boolean nonModificato = indexHtml.lastModified() / 1000 <= dataRichiesta
+                                                .getEpochSecond();
+                                        if (nonModificato) {
+                                            inviaRisposta(out, 304, "Not Modified", null, "", false, lastModified);
+                                            return;
+                                        }
+                                    } catch (DateTimeParseException e) {
+                                    }
+                                }
+                                byte[] dati;
+                                try {
+                                    dati = Files.readAllBytes(indexHtml.toPath());
+                                } catch (IOException e) {
+                                    inviaRisposta(out, 500, "Internal Server Error", "text/plain; charset=utf-8",
+                                            "Errore durante la lettura del file.", inviaCorpo, null);
+                                    return;
+                                }
+                                String contenuto = new String(dati, StandardCharsets.UTF_8);
+                                inviaRisposta(out, 200, "OK", "text/html; charset=utf-8", contenuto, inviaCorpo,
+                                        lastModified);
+                                return;
+                            }
+                            String html = generaIndiceHtml(dirRichiesta, risorsa);
+                            inviaRisposta(out, 200, "OK", "text/html; charset=utf-8", html, inviaCorpo, null);
+                            return;
+                        }
                         File file = null;
                         String tipo = "";
                         boolean fileEsistente = false;
-
                         for (String[] elemento : TIPI) {
                             File trovato = new File(cartella, percorsoRelativo + "." + elemento[0]);
                             if (trovato.isFile()) {
@@ -328,6 +393,57 @@ public class ServerArchivio {
         } finally {
             client.close();
         }
+    }
+
+    public static String generaIndiceHtml(File dir, String risorsa) {
+        StringBuilder html = new StringBuilder();
+        html.append("\n");
+        html.append("\n");
+        html.append("<meta charset='utf-8'>Archivio ").append(risorsa).append("\n");
+        html.append("\n");
+        html.append("  Archivio ").append(risorsa).append("\n");
+        html.append("  \n");
+        File[] elementi = dir.listFiles();
+        if (elementi != null) {
+            Arrays.sort(elementi);
+            String prefisso = risorsa.equals("/") ? "" : risorsa;
+            for (File f : elementi) {
+                if (f.isDirectory()) {
+                    String nome = f.getName();
+                    html.append("    <a href='').append(prefisso).append('/').append(nome).append(''>")
+                            .append(nome).append("/\n");
+                }
+            }
+            for (File f : elementi) {
+                if (f.isFile()) {
+                    String nomeCompleto = f.getName();
+                    int punto = nomeCompleto.lastIndexOf('.');
+                    if (punto > 0) {
+                        String nomeSenzaEst = nomeCompleto.substring(0, punto);
+                        String est = nomeCompleto.substring(punto + 1);
+                        boolean supportato = false;
+                        for (String[] tipo : TIPI) {
+                            if (tipo[0].equalsIgnoreCase(est)) {
+                                supportato = true;
+                                break;
+                            }
+                        }
+                        if (supportato) {
+                            html.append("<a href='').append(prefisso).append('/').append(nomeSenzaEst).append(''>")
+                                    .append(nomeSenzaEst).append(" (").append(est).append(", ").append(f.length())
+                                    .append(" byte)\n");
+                        }
+                    }
+                }
+            }
+        }
+        html.append("  \n");
+        if (!risorsa.equals("/")) {
+            html.append("<a href='/'>Torna all'inizio\n");
+        }
+        html.append("\n");
+        html.append("\n");
+        return html.toString();
     }
 
     public static void inviaRiga(PrintWriter out, String riga) {
