@@ -1,0 +1,7 @@
+Lunedì: 8:00 - 14:00
+Martedì: 8:00 - 15:00
+Mercoledì: 9:00 - 16:00
+Giovedì: 8:00 - 15:00
+Venerdì: 9:00 - 16:00
+Sabato: 8:00 - 21:00
+Domenica: chiuso

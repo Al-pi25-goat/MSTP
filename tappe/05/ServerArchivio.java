@@ -1,0 +1,181 @@
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+public class ServerArchivio {
+
+    // ESTENSIONI E TIPI MIME
+    private static final String[][] TIPI = {
+        {"txt", "text/plain; charset=utf-8"},
+        {"md", "text/markdown; charset=utf-8"},
+        {"csv", "text/csv; charset=utf-8"}
+    };
+
+    public static void main(String[] args) {
+
+        // AVVIO DEL SERVER
+        try {
+            ServerSocket server = new ServerSocket(3000);
+
+            System.out.println("Server avviato sulla porta 3000");
+
+            // ACCETTAZIONE DELLE CONNESSIONI
+            while (true) {
+
+                Socket client = server.accept();
+
+                try {
+                    gestisciClient(client);
+                } catch (IOException e) {
+                    System.out.println("Errore client: " + e.getMessage());
+                }
+            }
+
+        } catch (IOException e) {
+            System.out.println("Errore server: " + e.getMessage());
+        }
+    }
+
+    // GESTIONE DEL CLIENT
+    public static void gestisciClient(Socket client) throws IOException {
+
+        try {
+
+            // CREAZIONE DEGLI STREAM
+            BufferedReader in = new BufferedReader(
+                new InputStreamReader(
+                    client.getInputStream(),
+                    StandardCharsets.UTF_8
+                )
+            );
+
+            PrintWriter out = new PrintWriter(
+                new OutputStreamWriter(
+                    client.getOutputStream(),
+                    StandardCharsets.UTF_8
+                ), true
+            );
+
+            // RICEZIONE DELLA RICHIESTA
+            String richiesta = in.readLine();
+
+            if (richiesta == null) {
+                return;
+            }
+
+            System.out.println(richiesta);
+
+            richiesta = richiesta.trim();
+
+            // CONTROLLO DELLA SINTASSI
+            if (richiesta.isEmpty()) {
+                inviaRisposta(out, 400, "Bad Request","text/plain; charset=utf-8","Richiesta vuota.");
+                return;
+            }
+
+            String[] parti = richiesta.split("\\s+");
+            String comando = parti[0];
+
+            // CONTROLLO DEL COMANDO
+            if (!comando.equals("LEGGI")) {
+                inviaRisposta(out, 501, "Not Implemented","text/plain; charset=utf-8","Comando non supportato.");
+                return;
+            }
+
+            if (parti.length != 2) {
+                 inviaRisposta(out, 400, "Bad Request","text/plain; charset=utf-8","Sintassi corretta: LEGGI nomefile");
+                return;
+            }
+
+            // CONTROLLO DEL NOME SENZA ESTENSIONE
+            String nomeFile = parti[1];
+
+            if (nomeFile.contains(".") ||
+                nomeFile.contains("/") ||
+                nomeFile.contains("\\")) {
+
+                inviaRisposta(out, 400, "Bad Request","text/plain; charset=utf-8","Nome del file non valido.");
+                return;
+            }
+
+            // RICERCA DEL FILE E DEL TIPO MIME
+            File cartella = new File("demo/documenti");
+
+            File file = null;
+            String tipo = "";
+
+            for (String[] elemento : TIPI) {
+
+                String estensione = elemento[0];
+                String tipoMime = elemento[1];
+
+                File trovato = new File(
+                    cartella, nomeFile + "." + estensione
+                );
+
+                if (trovato.isFile()) {
+
+                    file = trovato;
+                    tipo = tipoMime;
+                    break;
+                }
+            }
+
+            // CONTROLLO DELLA PRESENZA DEL FILE
+            if (file == null) {
+                 inviaRisposta(out, 404, "Not Found","text/plain; charset=utf-8","Il file \"" + nomeFile + "\" non esiste.");
+                return;
+            }
+
+            //
+            //TAPPA 04- LETTURA DEL FILE IN MEMORIA:
+            byte[] dati;
+
+            try {
+                dati = Files.readAllBytes(file.toPath());
+
+            } catch (IOException e) {
+                //METODO INVIARISPOSTA
+                inviaRisposta(out, 500, "Internal Server Error", "text/plain; charset=utf-8", "Errore durante la lettura del file.");
+                return;
+            }
+
+            //CONVERSIONE DEI BYTE IN TESTO:
+            String contenuto = new String(dati, StandardCharsets.UTF_8);
+
+            //INVIO DELLA RISPOSTA CORRETTA:
+            inviaRisposta(out, 200, "OK", tipo, contenuto);
+            
+
+        } finally {
+
+            // CHIUSURA DELLA CONNESSIONE
+            client.close();
+        }
+    }
+
+    //INVIO DELLA RISPOSTA COMPLETA
+    public static void inviaRisposta(
+        PrintWriter out,
+        int codice,
+        String frase,
+        String tipo, 
+        String contenuto
+    ) {
+
+        //CALCOLO DELLA LUNG. IN BYTE
+        byte[] dati = contenuto.getBytes(StandardCharsets.UTF_8);
+
+        //INVIO DELLO STATO E DELLE INTESTAZIONI
+        out.println(codice + " " + frase);
+        out.println("Content-Type: " + tipo);
+        out.println("Content-Lenght " + dati.length);
+        out.println();
+
+        //INVIO DEL CONTENUTO
+        out.print(contenuto);
+        out.flush();
+    }
+}
